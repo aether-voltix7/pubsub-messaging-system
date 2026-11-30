@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Alert Exchange, pub/sub control room</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 34 34%22%3E%3Ccircle cx=%2217%22 cy=%2217%22 r=%2215%22 fill=%22%23070D1F%22 stroke=%22%232B4E8F%22/%3E%3Ccircle cx=%2217%22 cy=%2217%22 r=%225%22 fill=%22%234CC9F0%22/%3E%3C/svg%3E">
+<style>
+:root{
+  --abyss:#070D1F; --deep:#0A1330; --panel:#0E1A36; --panel-2:#12214A;
+  --line:#1C2A52; --line-2:#2A3B6E;
+  --text:#E6ECFF; --muted:#8A98C2; --faint:#5A6894;
+  --tech:#4CC9F0; --bank:#F2B84B; --crypto:#B06CFF; --mint:#4BE3A6; --coral:#FF5D73; --amber:#FFB86B;
+  --display:"Bahnschrift","DIN Alternate","Barlow Semi Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --ui:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"SFMono-Regular",Menlo,monospace;
+  --r-s:6px; --r-m:10px; --r-l:16px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; color:var(--text); font:14px/1.45 var(--ui); background:var(--abyss);
+  background-image:
+    radial-gradient(1200px 700px at 50% 38%, rgba(76,201,240,.07), transparent 70%),
+    radial-gradient(900px 500px at 82% 110%, rgba(176,108,255,.06), transparent 70%),
+    radial-gradient(rgba(138,152,194,.09) 1px, transparent 1.2px);
+  background-size:auto,auto,22px 22px;
+  overflow:hidden;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--tech);outline-offset:2px}
+.num{font-family:var(--display);font-variant-numeric:tabular-nums}
+
+/* ---------------------------------------------------------------- shell */
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+header.top{
+  display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:28px;
+  padding:14px 22px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(10,19,48,.92),rgba(7,13,31,.75));backdrop-filter:blur(8px);
+}
+.brand{display:flex;align-items:center;gap:12px}
+.brand h1{margin:0;font:600 22px/1 var(--display);letter-spacing:.01em;font-stretch:semi-condensed}
+.brand p{margin:3px 0 0;color:var(--muted);font-size:12.5px}
+.status{display:flex;align-items:center;gap:10px;padding:8px 14px;border:1px solid var(--line-2);border-radius:999px;background:rgba(18,33,74,.55)}
+.status .dot{width:9px;height:9px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 4px rgba(75,227,166,.15)}
+.status.down .dot{background:var(--coral);box-shadow:0 0 0 4px rgba(255,93,115,.18)}
+.status b{font:600 15px var(--display)}
+.status span{color:var(--muted);font-size:12.5px}
+.metrics{display:flex;gap:26px;justify-content:center;min-width:0}
+.metric{display:flex;flex-direction:column;min-width:0}
+.metric .v{font:600 26px/1 var(--display);font-variant-numeric:tabular-nums}
+.metric .k{color:var(--muted);font-size:12px;margin-top:4px;white-space:nowrap}
+.metric.warn .v{color:var(--amber)}
+.metric.bad .v{color:var(--coral)}
+.actions{display:flex;align-items:center;gap:10px}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line-2);
+  background:rgba(18,33,74,.6);color:var(--text);border-radius:var(--r-s);padding:7px 12px;cursor:pointer;font-weight:500;font-size:13px;white-space:nowrap}
+.btn:hover{border-color:#3B4F8C;background:rgba(28,46,98,.75)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:linear-gradient(180deg,#5AD2F5,#2FA9D4);color:#04101F;border-color:transparent;font-weight:600}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.danger{border-color:rgba(255,93,115,.45);color:#FFC2CB;background:rgba(255,93,115,.08)}
+.btn.danger:hover{background:rgba(255,93,115,.16)}
+.btn.ghost{background:transparent}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn.icon{padding:6px 8px}
+
+.switch{display:inline-flex;align-items:center;gap:9px;cursor:pointer;user-select:none;font-size:13px;color:var(--muted)}
+.switch input{appearance:none;width:34px;height:20px;border-radius:999px;background:#1B2851;border:1px solid var(--line-2);position:relative;cursor:pointer;margin:0;transition:background .2s}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#8A98C2;transition:transform .2s,background .2s}
+.switch input:checked{background:rgba(75,227,166,.25);border-color:rgba(75,227,166,.6)}
+.switch input:checked::after{transform:translateX(14px);background:var(--mint)}
+.switch.warn input:checked{background:rgba(255,93,115,.22);border-color:rgba(255,93,115,.6)}
+.switch.warn input:checked::after{background:var(--coral)}
+.switch b{color:var(--text);font-weight:500}
+
+/* ---------------------------------------------------------------- layout */
+main{display:grid;grid-template-columns:330px minmax(0,1fr) 372px;min-height:0}
+aside{min-height:0;overflow:auto;padding:18px 18px 28px}
+aside.left{border-right:1px solid var(--line)}
+aside.right{border-left:1px solid var(--line)}
+aside::-webkit-scrollbar,.scroll::-webkit-scrollbar{width:8px;height:8px}
+aside::-webkit-scrollbar-thumb,.scroll::-webkit-scrollbar-thumb{background:#1E2D58;border-radius:8px}
+section.block+section.block{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.block h2{margin:0 0 4px;font:600 17px/1.2 var(--display);letter-spacing:.01em}
+.block .lede{margin:0 0 14px;color:var(--muted);font-size:12.5px}
+.center{display:grid;grid-template-rows:minmax(0,1.25fr) minmax(0,1fr);min-height:0;min-width:0}
+
+/* fields */
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
+.field label,.field .lab{color:var(--muted);font-size:12px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row3{display:grid;grid-template-columns:1fr 1.15fr .85fr;gap:8px}
+input[type=text],input[type=number],select,textarea{
+  width:100%;background:#0A1430;border:1px solid var(--line-2);border-radius:var(--r-s);padding:8px 10px;outline:none;
+  transition:border-color .15s, box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:#3C77C9;box-shadow:0 0 0 3px rgba(76,201,240,.14)}
+input.bad{border-color:rgba(255,93,115,.7)}
+textarea{font:12.5px/1.5 var(--mono);resize:vertical;min-height:96px}
+.seg{display:inline-grid;grid-auto-flow:column;border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 12px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.seg button[aria-pressed=true]{background:#1A2B5C;color:var(--text)}
+.hint{font-size:12px;color:var(--muted);min-height:18px}
+.hint.err{color:#FF9AA8}
+.reach{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.reach:empty{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid currentColor;line-height:1.5;white-space:nowrap}
+.chip .x{cursor:pointer;opacity:.7;border:0;background:none;padding:0;font-size:13px;line-height:1}
+.chip .x:hover{opacity:1}
+.chip.solid{border-color:transparent;background:rgba(138,152,194,.14);color:var(--text)}
+
+/* broker panel */
+.brokerbox{display:grid;gap:10px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:5px 10px;font-size:13px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+
+/* ---------------------------------------------------------------- topology */
+.stage{position:relative;min-height:0;border-bottom:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
+.stage svg{width:100%;flex:1;min-height:0;display:block}
+.legend{position:absolute;left:18px;top:14px;display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap;right:18px}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.node-pub rect.body,.node-sub rect.body{fill:rgba(14,26,54,.92);stroke:var(--line-2);stroke-width:1}
+.node-sub.online rect.body{stroke:#2F4A86}
+.node-sub.crashed rect.body{stroke:rgba(255,93,115,.65);stroke-dasharray:4 3}
+.node-sub.offline rect.body,.node-sub.connecting rect.body{stroke:#5A6894;stroke-dasharray:4 3}
+.node-sub.crashed,.node-sub.offline{opacity:.72}
+.ntitle{font:600 15px var(--display);fill:var(--text)}
+.nsub{font:12px var(--ui);fill:var(--muted)}
+.edge{fill:none;stroke:#22345F;stroke-width:1.6}
+.edge.dim{stroke-dasharray:5 6;stroke:#26355E}
+.edge.live{stroke:#2C4A86}
+.core-ring{fill:none;stroke:#2B4E8F;stroke-width:1}
+.core-spin{animation:spin 40s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.core.pulse .core-glow{animation:pulse .6s ease-out}
+@keyframes pulse{from{opacity:.95}to{opacity:.35}}
+.core.down .core-fill{fill:url(#coreDown)}
+.core.down .core-ring{stroke:rgba(255,93,115,.5)}
+.flash{animation:flash .7s ease-out}
+@keyframes flash{0%{filter:drop-shadow(0 0 0 transparent)}30%{filter:drop-shadow(0 0 12px var(--c,#4CC9F0))}100%{filter:drop-shadow(0 0 0 transparent)}}
+.shake{animation:shake .45s}
+@keyframes shake{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+.float{font:600 12px var(--ui);pointer-events:none}
+.pkt text{font:600 11px var(--display);fill:#04101F}
+
+/* caption (scenarios) */
+.caption{position:relative;margin:0 auto 14px;width:min(820px,calc(100% - 36px));flex:none;
+  background:rgba(10,19,48,.94);border:1px solid #33508F;border-radius:var(--r-l);padding:14px 16px 14px 18px;
+  display:none;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.caption.on{display:grid}
+.caption .step{font:600 22px/1 var(--display);color:var(--tech);font-variant-numeric:tabular-nums;white-space:nowrap}
+.caption .step small{font-size:13px;color:var(--muted)}
+.caption h3{margin:0 0 2px;font:600 15px var(--display)}
+.caption p{margin:0;font-size:14px;color:#CDD6F6}
+.caption .wait{color:var(--amber);font-size:12px;margin-top:4px;display:none}
+.caption .wait.on{display:block}
+.caption .ctl{display:flex;gap:8px;align-items:center}
+
+/* ---------------------------------------------------------------- tabs */
+.dock{display:grid;grid-template-rows:auto 1fr;min-height:0}
+.tabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid var(--line);align-items:flex-end}
+.tabs button{border:0;background:none;color:var(--muted);padding:8px 12px 10px;cursor:pointer;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--tech)}
+.tabs .spacer{flex:1}
+.tabs .tools{display:flex;gap:8px;align-items:center;padding-bottom:7px}
+.pane{min-height:0;overflow:auto;display:none}
+.pane.on{display:block}
+.flow{list-style:none;margin:0;padding:6px 0}
+.flow li{display:grid;grid-template-columns:62px 22px 1fr;gap:6px;align-items:baseline;padding:4px 16px;font-size:13px}
+.flow li:hover{background:rgba(28,46,98,.35)}
+.flow .t{color:var(--faint);font:12px var(--mono)}
+.flow .ic{font:600 12px var(--display);text-align:center}
+.flow .tx b{font-weight:600}
+.flow .tag{font-size:11px;padding:0 6px;border-radius:4px;margin-left:6px;background:rgba(138,152,194,.16);color:var(--muted)}
+.flow .tag.warn{background:rgba(255,184,107,.14);color:var(--amber)}
+.flow .tag.bad{background:rgba(255,93,115,.15);color:#FF9AA8}
+.flow .tag.ok{background:rgba(75,227,166,.13);color:var(--mint)}
+.empty{padding:22px 18px;color:var(--muted);font-size:13px}
+.log{font:12px/1.55 var(--mono);padding:8px 16px;white-space:pre-wrap;word-break:break-word}
+.log .DEBUG{color:#6C7AA6}.log .INFO{color:#C9D3F2}.log .WARNING{color:var(--amber)}.log .ERROR{color:#FF9AA8}
+.log mark{background:none;font-weight:700}
+
+/* storage */
+.storage{padding:14px 16px;display:grid;grid-template-columns:300px 1fr;gap:20px}
+.storage h4{margin:0 0 8px;font:600 14px var(--display)}
+.bar{display:grid;grid-template-columns:110px 1fr 70px;gap:10px;align-items:center;font-size:12.5px;margin-bottom:8px}
+.bar .track{height:8px;border-radius:5px;background:#16244B;overflow:hidden;display:flex}
+.bar .a{background:var(--mint)}.bar .p{background:var(--amber)}
+.bar .n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--deep)}
+td{padding:6px 8px;border-bottom:1px solid rgba(28,42,82,.6);vertical-align:top}
+td.mono{font-family:var(--mono);font-size:12px;color:#B7C3EA}
+.dl{display:flex;flex-wrap:wrap;gap:4px}
+.dl span{font-size:11.5px;padding:1px 7px;border-radius:4px}
+.dl .ok{background:rgba(75,227,166,.13);color:var(--mint)}
+.dl .pend{background:rgba(255,184,107,.15);color:var(--amber)}
+
+/* protocol console */
+.console{display:grid;grid-template-columns:minmax(260px,.9fr) 1.1fr;gap:18px;padding:14px 16px;min-height:100%}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.tx-line{font:12px/1.5 var(--mono);padding:3px 0;border-bottom:1px dashed rgba(42,59,110,.5);white-space:pre-wrap;word-break:break-all}
+.tx-line .d{font-weight:700;margin-right:8px}
+.tx-line.out .d{color:var(--tech)}.tx-line.in .d{color:var(--mint)}.tx-line.in.err .d,.tx-line.in.err{color:#FF9AA8}
+.tx-line.info{color:var(--muted)}
+
+/* ---------------------------------------------------------------- subscribers */
+.addsub{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:6px}
+.cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px}
+.card{min-width:0;border:1px solid var(--line-2);border-radius:var(--r-m);background:linear-gradient(180deg,rgba(18,33,74,.55),rgba(12,22,50,.55));padding:12px 13px}
+.card.crashed{border-color:rgba(255,93,115,.45)}
+.card.offline,.card.connecting{border-style:dashed}
+.card .hd{display:flex;align-items:center;gap:9px}
+.card .hd b{font:600 16px var(--display)}
+.card .st{margin-left:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--mint)}
+.sdot.crashed{background:var(--coral)}.sdot.offline,.sdot.connecting{background:#6C7AA6}
+.card .pats{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 8px;align-items:center}
+.card .pats input{width:120px;padding:3px 8px;font-size:12px;border-radius:999px}
+.card .nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:4px 0 9px}
+.card .nums div{display:flex;flex-direction:column}
+.card .nums .v{font:600 19px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.card .nums .k{font-size:11.5px;color:var(--muted)}
+.card .nums .pend .v{color:var(--amber)}
+.term{background:#060B1A;border:1px solid #17234A;border-radius:var(--r-s);padding:7px 9px;font:11.5px/1.55 var(--mono);height:94px;overflow:hidden;color:#B7C3EA}
+.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.term .dup{color:var(--amber)}
+.term .bl{color:#9FB2FF}
+.card .ctl{display:flex;gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap}
+.card .ctl .switch{margin-left:auto;font-size:12px}
+
+/* modal + toasts */
+.scrim{position:fixed;inset:0;background:rgba(3,7,18,.62);display:none;align-items:center;justify-content:center;z-index:20}
+.scrim.on{display:flex}
+.sheet{width:min(860px,calc(100% - 40px));max-height:calc(100vh - 80px);overflow:auto;background:var(--deep);border:1px solid #2F4A86;border-radius:var(--r-l);padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.sheet h2{margin:0;font:600 24px var(--display)}
+.sheet .lede{color:var(--muted);margin:6px 0 18px}
+.scn{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.scn h3{margin:0 0 3px;font:600 16px var(--display)}
+.scn p{margin:0;color:var(--muted);font-size:13px;max-width:62ch}
+.toasts{position:fixed;right:18px;bottom:18px;display:grid;gap:8px;z-index:30}
+.toast{background:#1A1230;border:1px solid rgba(255,93,115,.5);color:#FFD0D7;padding:10px 14px;border-radius:var(--r-m);max-width:420px;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.toast.ok{background:#0E2230;border-color:rgba(75,227,166,.45);color:#C9F7E6}
+kbd{font:11px var(--mono);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--muted)}
+
+.tabs button,.tools .switch span{white-space:nowrap}
+.metrics{overflow:hidden}
+@media (max-width:1600px){
+  header.top{gap:18px;padding:12px 18px}
+  .brand p{display:none}
+  .metrics{gap:18px} .metric .v{font-size:22px}
+  main{grid-template-columns:290px minmax(0,1fr) 336px}
+  aside{padding:16px 14px 24px}
+}
+@media (max-width:1440px){
+  body{font-size:13px}
+  #bsSub{display:none}
+  .metric.opt{display:none}
+  .brand h1{font-size:19px}
+  main{grid-template-columns:272px minmax(0,1fr) 318px}
+  .tabs{padding:8px 10px 0}.tabs button{padding:8px 9px 9px}
+  .tools .switch span{display:none}
+  .card .nums .v{font-size:17px}
+}
+@media (max-width:1100px){
+  body{overflow:auto} .app{height:auto} main{grid-template-columns:1fr} .center{grid-template-rows:520px 460px}
+  aside.left,aside.right{border:0} header.top{grid-template-columns:1fr;gap:12px}
+}
+@media (prefers-reduced-motion:reduce){ .core-spin{animation:none} .flash,.shake,.core.pulse .core-glow{animation:none} }
+</style>
+</head>
+<body>
+<div class="app">
+<header class="top">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <circle cx="17" cy="17" r="15.5" fill="none" stroke="#2B4E8F"/>
+      <circle cx="17" cy="17" r="10" fill="none" stroke="#4CC9F0" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <circle cx="17" cy="17" r="4.5" fill="#4CC9F0"/>
+      <circle cx="3" cy="17" r="2.2" fill="#F2B84B"/><circle cx="31" cy="11" r="2.2" fill="#B06CFF"/><circle cx="31" cy="23" r="2.2" fill="#4BE3A6"/>
+    </svg>
+    <div><h1>Stock Alert Exchange</h1><p>Publish–subscribe control room</p></div>
+  </div>
+  <div class="status" id="brokerStatus" role="status">
+    <span class="dot"></span><b id="bsTitle">Connecting…</b><span id="bsSub"></span>
+  </div>
+  <div class="metrics" aria-label="System figures">
+    <div class="metric"><span class="v num" id="mPub">0</span><span class="k">Messages stored</span></div>
+    <div class="metric"><span class="v num" id="mDel">0</span><span class="k">Deliveries</span></div>
+    <div class="metric"><span class="v num" id="mAck">0</span><span class="k">ACKs</span></div>
+    <div class="metric" id="mPendBox"><span class="v num" id="mPend">0</span><span class="k">Waiting in storage</span></div>
+    <div class="metric opt" id="mRetxBox"><span class="v num" id="mRetx">0</span><span class="k">Retransmits</span></div>
+    <div class="metric opt"><span class="v num" id="mDup">0</span><span class="k">Duplicates blocked</span></div>
+    <div class="metric opt"><span class="v num" id="mLat">–</span><span class="k">Latency, median</span></div>
+  </div>
+  <div class="actions">
+    <label class="switch" title="Simulated price feeds from Publisher A and B (F)"><input type="checkbox" id="feedsT"><b>Live feeds</b></label>
+    <button class="btn primary" id="openScn">Test scenarios</button>
+    <button class="btn ghost icon" id="resetBtn" title="Reset to the starting scenario with empty storage">Reset</button>
+  </div>
+</header>
+
+<main>
+  <!-- ======================================================== left -->
+  <aside class="left">
+    <section class="block" aria-labelledby="pubH">
+      <h2 id="pubH">Publish a message</h2>
+      <p class="lede">Sent by the real publisher client: PUBLISH, wait for PUBACK, retry with the same msg_id.</p>
+      <div class="field">
+        <label for="pubSel">Publisher</label>
+        <select id="pubSel"></select>
+        <input type="text" id="pubCustom" placeholder="New publisher id, e.g. news-desk" style="display:none">
+      </div>
+      <div class="field">
+        <label for="topic">Topic</label>
+        <input type="text" id="topic" list="topicList" value="stocks.tech" autocomplete="off" spellcheck="false">
+        <datalist id="topicList"><option value="stocks.tech"><option value="stocks.banking"><option value="crypto"><option value="stocks.energy"><option value="news.markets"></datalist>
+        <div class="reach" id="reach"></div>
+      </div>
+      <div class="field">
+        <span class="lab">Payload</span>
+        <div class="seg" role="group" aria-label="Payload type">
+          <button type="button" data-mode="price" aria-pressed="true">Price alert</button>
+          <button type="button" data-mode="text" aria-pressed="false">Text</button>
+          <button type="button" data-mode="json" aria-pressed="false">JSON</button>
+        </div>
+      </div>
+      <div id="mPrice" class="row3">
+        <div class="field"><label for="sym">Symbol</label><input type="text" id="sym" value="AAPL"></div>
+        <div class="field"><label for="price">Price</label><input type="number" id="price" value="226.40" step="0.01"></div>
+        <div class="field"><label for="chg">Change %</label><input type="number" id="chg" value="0.8" step="0.1"></div>
+      </div>
+      <div id="mText" class="field" style="display:none"><label for="ptext">Message</label><input type="text" id="ptext" value="Market opens in 5 minutes"></div>
+      <div id="mJson" class="field" style="display:none"><label for="pjson">JSON payload</label><textarea id="pjson" spellcheck="false">{"symbol": "TSLA", "price": 251.3, "change_pct": -2.4, "note": "earnings call"}</textarea></div>
+      <div class="row" style="align-items:end">
+        <div class="field"><label for="count">How many</label><input type="number" id="count" value="1" min="1" max="50"></div>
+        <div class="field" style="padding-bottom:8px"><label class="switch warn" title="The PUBACK for this message is lost on its way back, so the publisher must retry"><input type="checkbox" id="losePuback"><span>Lose PUBACK</span></label></div>
+      </div>
+      <button class="btn primary" id="pubBtn" style="width:100%">Publish</button>
+      <div class="hint" id="pubHint"></div>
+    </section>
+
+    <section class="block" aria-labelledby="brkH">
+      <h2 id="brkH">Broker</h2>
+      <p class="lede">The real broker process. A crash is a hard kill: only what SQLite committed survives.</p>
+      <div class="brokerbox">
+        <dl class="kv">
+          <dt>Store</dt><dd id="bStore">–</dd>
+          <dt>ACK timeout</dt><dd id="bTimeout">–</dd>
+          <dt>Durable subscriptions</dt><dd id="bSubs">–</dd>
+        </dl>
+        <div class="row">
+          <button class="btn danger" id="crashBroker">Crash broker</button>
+          <button class="btn" id="startBroker">Start broker</button>
+        </div>
+        <div class="row">
+          <div class="field"><label for="storeSel">Start with store</label>
+            <select id="storeSel"><option value="sqlite">SQLite (durable)</option><option value="memory">In-memory (volatile)</option></select></div>
+          <div class="field"><label for="ackT">ACK timeout (s)</label><input type="number" id="ackT" value="3" min="0.5" max="30" step="0.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="feedH">
+      <h2 id="feedH">Price feeds</h2>
+      <p class="lede">Publisher A (stock-exchange) sends AAPL, MSFT, NVDA, JPM and BAC. Publisher B (crypto-feed) sends BTC, ETH and SOL.</p>
+      <div class="field"><label for="feedInt">Seconds between updates</label><input type="number" id="feedInt" value="2.5" min="0.5" max="10" step="0.5"></div>
+    </section>
+  </aside>
+
+  <!-- ======================================================== center -->
+  <div class="center">
+    <div class="stage" id="stage">
+      <div class="legend" id="legend"></div>
+      <svg id="topo" viewBox="0 0 1000 540" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Live diagram of publishers, broker and subscribers">
+        <defs>
+          <radialGradient id="coreFill" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#1F3E7A"/><stop offset="1" stop-color="#0B1736"/></radialGradient>
+          <radialGradient id="coreDown" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#4A1A2C"/><stop offset="1" stop-color="#170A18"/></radialGradient>
+          <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4CC9F0" stop-opacity=".35"/><stop offset="1" stop-color="#4CC9F0" stop-opacity="0"/></radialGradient>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <g id="gEdges"></g>
+        <g id="gCore"></g>
+        <g id="gQueues"></g>
+        <g id="gNodes"></g>
+        <g id="gPkts"></g>
+        <g id="gFloat"></g>
+      </svg>
+      <div class="caption" id="caption" aria-live="polite">
+        <div class="step" id="capStep">1<small>/5</small></div>
+        <div><h3 id="capTitle"></h3><p id="capText"></p><div class="wait" id="capWait"></div></div>
+        <div class="ctl">
+          <label class="switch" title="Advance automatically"><input type="checkbox" id="capAuto"><span>Auto</span></label>
+          <button class="btn primary" id="capNext">Next</button>
+          <button class="btn ghost" id="capStop">Stop</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dock">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="flow" aria-selected="true">Message flow</button>
+        <button role="tab" data-tab="log" aria-selected="false">Broker log</button>
+        <button role="tab" data-tab="storage" aria-selected="false">Storage (SQLite)</button>
+        <button role="tab" data-tab="lab" aria-selected="false">Protocol console</button>
+        <span class="spacer"></span>
+        <div class="tools"><label class="switch" title="Hide feed traffic and show only faults, retries and state changes"><input type="checkbox" id="faultsOnly" aria-label="Faults and changes only"><span>Faults and changes only</span></label>
+          <button class="btn sm ghost" id="clearFlow">Clear</button></div>
+      </div>
+      <div class="pane on scroll" id="pane-flow"><ul class="flow" id="flow"></ul><div class="empty" id="flowEmpty">Messages appear here as they move through the system. Publish one on the left, or turn on the live feeds.</div></div>
+      <div class="pane scroll" id="pane-log"><div class="log" id="blog"></div></div>
+      <div class="pane scroll" id="pane-storage"><div class="storage" id="storage"><div class="empty">Loading…</div></div></div>
+      <div class="pane scroll" id="pane-lab">
+        <div class="console">
+          <div>
+            <h4 style="margin:0 0 6px;font:600 14px var(--display)">Send raw frames to the broker</h4>
+            <p class="lede" style="margin:0 0 10px;color:var(--muted);font-size:12.5px">One JSON frame per line, sent on a new TCP connection exactly as typed. Invalid input is allowed: it shows how the broker validates frames.</p>
+            <div class="presets" id="presets"></div>
+            <textarea id="rawIn" rows="7" spellcheck="false"></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="rawSend">Send frames</button><span class="hint" id="rawHint"></span></div>
+          </div>
+          <div><h4 style="margin:0 0 6px;font:600 14px var(--display)">Conversation</h4><div id="rawOut"><div class="empty" style="padding:6px 0">Choose an example or write your own frames, then send.</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== right -->
+  <aside class="right">
+    <section class="block" aria-labelledby="subH">
+      <h2 id="subH">Subscribers</h2>
+      <p class="lede">Real subscriber clients. Patterns can use <b>*</b> for one segment and <b>#</b> for the rest, like <b>stocks.*</b>.</p>
+      <div class="addsub">
+        <div class="field" style="margin:0"><label for="newId">Client id</label><input type="text" id="newId" placeholder="market-watch" spellcheck="false"></div>
+        <div class="field" style="margin:0"><label for="newPats">Topics</label><input type="text" id="newPats" placeholder="stocks.*" spellcheck="false"></div>
+        <button class="btn" id="addSub">Add</button>
+      </div>
+      <div class="hint" id="subHint"></div>
+      <div class="cards" id="cards"></div>
+    </section>
+  </aside>
+</main>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="scnH">
+  <div class="sheet">
+    <div style="display:flex;align-items:flex-start;gap:12px">
+      <div style="flex:1"><h2 id="scnH">Test scenarios</h2>
+        <p class="lede">Each one runs a real test against the running system, one step at a time, with a caption to talk over. Press <kbd>N</kbd> for the next step and <kbd>Esc</kbd> to stop.</p></div>
+      <button class="btn ghost" id="closeScn">Close</button>
+    </div>
+    <div id="scnList"></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="assertive"></div>
+
+<script>
+"use strict";
+// ======================================================================= basics
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SVGNS = "http://www.w3.org/2000/svg";
+const S = { state:null, loadT:Date.now(), msg:new Map(), layoutKey:"", nodes:{pub:{},sub:{}}, live:0,
+            tab:"flow", faultsOnly:false, waiters:[], scn:null, recent:[] };
+
+function topicColor(t){
+  t = String(t||"");
+  if (t.startsWith("stocks.tech")) return "#4CC9F0";
+  if (t.startsWith("stocks.banking")) return "#F2B84B";
+  if (t === "crypto" || t.startsWith("crypto.")) return "#B06CFF";
+  if (t.includes("*") || t.includes("#")) return "#9FB2FF";
+  let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const hue = [150, 330, 20, 95, 200, 260][h % 6];
+  return `hsl(${hue} 70% 66%)`;
+}
+function el(tag, attrs={}, parent){ const e = document.createElementNS(SVGNS, tag);
+  for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; }
+function clock(t){ const d = new Date(t); return d.toTimeString().slice(0,8); }
+
+async function api(path, body){
+  try{
+    const r = await fetch(path, body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    const j = await r.json();
+    if (!j.ok && j.ok !== undefined) { toast(j.error || "That did not work"); return null; }
+    return j;
+  }catch(e){ toast("The dashboard server is not responding. Is python -m dashboard still running?"); return null; }
+}
+function toast(msg, ok=false){
+  const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = msg;
+  $("#toasts").appendChild(t); setTimeout(() => t.remove(), ok ? 2600 : 5200);
+}
+
+// ======================================================================= state polling
+async function poll(){
+  const st = await api("/api/state");
+  if (st){ S.state = st; render(st); }
+  setTimeout(poll, 700);
+}
+function fmtUp(s){ const m = Math.floor(s/60), x = s%60; return m ? `${m} min ${x}s` : `${x}s`; }
+
+function render(st){
+  const b = st.broker, m = st.metrics;
+  const bs = $("#brokerStatus");
+  bs.classList.toggle("down", !b.running);
+  $("#bsTitle").textContent = b.running ? "Broker online" : "Broker down";
+  $("#bsSub").textContent = b.running ? `${b.store === "sqlite" ? "SQLite" : "In-memory"} store, port ${b.port}, up ${fmtUp(b.uptime_s)}` : "Clients are retrying";
+  $("#mPub").textContent = m.published; $("#mDel").textContent = m.deliveries; $("#mAck").textContent = m.acks;
+  const pend = st.subscribers.reduce((a,s)=>a+(s.pending||0),0);
+  $("#mPend").textContent = pend; $("#mPendBox").classList.toggle("warn", pend > 0);
+  $("#mRetx").textContent = m.retransmits; $("#mRetxBox").classList.toggle("warn", m.retransmits > 0);
+  $("#mDup").textContent = m.dup_publishes + m.dup_skipped;
+  $("#mLat").textContent = m.latency_ms == null ? "–" : `${m.latency_ms} ms`;
+  if (document.activeElement !== $("#feedsT")) $("#feedsT").checked = st.feeds.on;
+  $("#bStore").textContent = b.store === "sqlite" ? "SQLite (durable)" : "In-memory (volatile)";
+  $("#bTimeout").textContent = `${b.ack_timeout} s, then doubles`;
+  $("#bSubs").textContent = Object.keys(m.subscriptions).length + " clients";
+  $("#crashBroker").disabled = !b.running; $("#startBroker").disabled = b.running;
+  renderPubSelect(st.publishers);
+  renderCards(st.subscribers);
+  layoutTopology(st);
+  updateTopology(st);
+  checkWaiters();
+}
+
+// ======================================================================= publish panel
+let payloadMode = "price";
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+  payloadMode = b.dataset.mode;
+  document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("#mPrice").style.display = payloadMode === "price" ? "" : "none";
+  $("#mText").style.display = payloadMode === "text" ? "" : "none";
+  $("#mJson").style.display = payloadMode === "json" ? "" : "none";
+});
+function renderPubSelect(pubs){
+  const sel = $("#pubSel"); const cur = sel.value;
+  const ids = pubs.map(p => p.id);
+  const key = ids.join("|");
+  if (sel.dataset.key === key) return;
+  sel.dataset.key = key;
+  sel.innerHTML = pubs.map(p => `<option value="${esc(p.id)}">${esc(p.id)}${p.feed ? (p.id === "stock-exchange" ? " (Publisher A)" : " (Publisher B)") : ""}</option>`).join("")
+    + `<option value="__new">New publisher…</option>`;
+  sel.value = ids.includes(cur) ? cur : (ids[0] || "__new");
+}
+$("#pubSel").onchange = () => { $("#pubCustom").style.display = $("#pubSel").value === "__new" ? "" : "none"; };
+function buildPayload(){
+  if (payloadMode === "price"){
+    const p = { symbol: $("#sym").value.trim() || "AAPL", price: Number($("#price").value) };
+    const c = $("#chg").value; if (c !== "") p.change_pct = Number(c);
+    return p;
+  }
+  if (payloadMode === "text") return $("#ptext").value;
+  return $("#pjson").value;
+}
+$("#pubBtn").onclick = async () => {
+  const publisher = $("#pubSel").value === "__new" ? $("#pubCustom").value.trim() : $("#pubSel").value;
+  if (!publisher) { $("#pubHint").textContent = "Enter an id for the new publisher."; $("#pubHint").className = "hint err"; return; }
+  const body = { publisher, topic: $("#topic").value.trim(), payload: buildPayload(),
+                 count: Number($("#count").value) || 1, lose_puback: $("#losePuback").checked };
+  const r = await api("/api/publish", body);
+  if (r){ $("#pubHint").className = "hint"; $("#pubHint").textContent = body.count > 1 ? `Publishing ${body.count} messages…` : "Published. Watch the diagram.";
+          $("#losePuback").checked = false; }
+};
+let matchTimer;
+$("#topic").addEventListener("input", () => { clearTimeout(matchTimer); matchTimer = setTimeout(checkTopic, 160); });
+async function checkTopic(){
+  const t = $("#topic").value.trim(), box = $("#reach");
+  if (!t){ box.innerHTML = ""; return; }
+  const r = await fetch("/api/match", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({topic:t})}).then(x=>x.json()).catch(()=>null);
+  if (!r) return;
+  if (!r.ok){ $("#topic").classList.add("bad"); box.innerHTML = `<span class="hint err">${esc(r.error)}</span>`; return; }
+  $("#topic").classList.remove("bad");
+  const ids = Object.keys(r.matches);
+  box.innerHTML = ids.length ? `Reaches ` + ids.map(c => `<span class="chip" style="color:${topicColor(t)}" title="via ${esc(r.matches[c].join(", "))}">${esc(c)}</span>`).join("")
+                             : `No subscriber matches this topic yet. It will be stored with no recipients.`;
+}
+
+// ======================================================================= broker + feeds
+$("#crashBroker").onclick = () => api("/api/broker/crash", {});
+$("#startBroker").onclick = () => api("/api/broker/start", { store: $("#storeSel").value, ack_timeout: Number($("#ackT").value) || 3 });
+$("#feedsT").onchange = () => api("/api/feeds", { on: $("#feedsT").checked, interval: Number($("#feedInt").value) || 2.5 });
+$("#feedInt").onchange = () => api("/api/feeds", { on: $("#feedsT").checked, interval: Number($("#feedInt").value) || 2.5 });
+$("#resetBtn").onclick = async () => {
+  if (!confirm("Reset to the starting scenario? This stops every client, kills the broker and empties storage.")) return;
+  stopScenario(); $("#flow").innerHTML = ""; $("#blog").innerHTML = "";
+  if (await api("/api/reset", {})) toast("Reset done: three subscribers, two publishers, empty storage.", true);
+};
+
+// ======================================================================= subscriber cards
+const cardEls = {};
+function renderCards(subs){
+  const box = $("#cards"); const seen = new Set();
+  for (const s of subs){
+    seen.add(s.id);
+    let c = cardEls[s.id];
+    if (!c){ c = cardEls[s.id] = makeCard(s.id); box.appendChild(c.root); }
+    updateCard(c, s);
+  }
+  for (const id of Object.keys(cardEls)) if (!seen.has(id)){ cardEls[id].root.remove(); delete cardEls[id]; }
+  if (!subs.length) box.innerHTML = `<div class="empty" style="padding:0">No subscribers. Add one above.</div>`;
+}
+function makeCard(id){
+  const root = document.createElement("article"); root.className = "card";
+  root.innerHTML = `
+    <div class="hd"><b>${esc(id)}</b><span class="st"><span class="sdot"></span><span class="stt"></span></span></div>
+    <div class="pats"><span class="pl"></span><input type="text" placeholder="+ topic" aria-label="Subscribe ${esc(id)} to another topic" spellcheck="false"></div>
+    <div class="nums">
+      <div><span class="v shown">0</span><span class="k">Shown</span></div>
+      <div class="pend"><span class="v pending">0</span><span class="k">Waiting</span></div>
+      <div><span class="v dups">0</span><span class="k">Duplicates</span></div>
+      <div><span class="v lost">0</span><span class="k">ACKs lost</span></div>
+    </div>
+    <div class="term" aria-label="Console output of ${esc(id)}"></div>
+    <div class="ctl">
+      <button class="btn sm danger crash">Crash</button>
+      <button class="btn sm toggle">Disconnect</button>
+      <button class="btn sm ghost remove" title="Unsubscribe from everything and remove">Remove</button>
+      <label class="switch warn" title="ACKs from this subscriber never reach the broker"><input type="checkbox" class="drop"><span>Drop ACKs</span></label>
+    </div>`;
+  const c = { root, id, q:k=>root.querySelector(k) };
+  c.q(".crash").onclick = () => api(`/api/subscriber/crash`, {id});
+  c.q(".toggle").onclick = () => api(`/api/subscriber/${c.online ? "disconnect" : "connect"}`, {id});
+  c.q(".remove").onclick = () => { if (confirm(`Remove ${id}? It unsubscribes from all its topics first.`)) api(`/api/subscriber/remove`, {id}); };
+  c.q(".drop").onchange = e => api(`/api/subscriber/drop_acks`, {id, on:e.target.checked});
+  const inp = c.q(".pats input");
+  inp.onkeydown = async e => { if (e.key === "Enter" && inp.value.trim()){ if (await api(`/api/subscriber/subscribe`, {id, patterns: inp.value.trim()})) inp.value = ""; } };
+  return c;
+}
+function updateCard(c, s){
+  c.online = !["crashed","offline"].includes(s.status);
+  c.root.className = "card " + s.status;
+  const labels = {online:"Online", crashed:"Crashed", offline:"Disconnected", connecting:"Reconnecting…"};
+  c.q(".sdot").className = "sdot " + s.status; c.q(".stt").textContent = labels[s.status] || s.status;
+  const pk = s.patterns.join("|");
+  if (c.pk !== pk){
+    c.pk = pk;
+    c.q(".pl").innerHTML = s.patterns.map(p => `<span class="chip" style="color:${topicColor(p)}">${esc(p)}<button class="x" data-p="${esc(p)}" aria-label="Unsubscribe from ${esc(p)}">×</button></span>`).join("") || `<span class="hint">No topics</span>`;
+    c.q(".pl").querySelectorAll(".x").forEach(x => x.onclick = () => api(`/api/subscriber/unsubscribe`, {id:c.id, patterns:[x.dataset.p]}));
+  }
+  c.q(".shown").textContent = s.displayed; c.q(".pending").textContent = s.pending ?? "–";
+  c.q(".dups").textContent = s.duplicates; c.q(".lost").textContent = s.acks_lost;
+  const lk = s.lines.join("\n");
+  if (c.lk !== lk){
+    c.lk = lk;
+    c.q(".term").innerHTML = s.lines.slice(-5).map(l => {
+      const cls = l.includes("DUPLICATE") ? "dup" : l.includes("[BACKLOG]") ? "bl" : "";
+      return `<div class="${cls}">${esc(l)}</div>`; }).join("") || `<div style="color:var(--faint)">Waiting for alerts…</div>`;
+  }
+  const t = c.q(".toggle"); t.textContent = c.online ? "Disconnect" : "Reconnect"; t.className = "btn sm toggle" + (c.online ? "" : " primary");
+  c.q(".crash").disabled = !c.online;
+  if (document.activeElement !== c.q(".drop")) c.q(".drop").checked = s.drop_acks;
+}
+$("#addSub").onclick = async () => {
+  const id = $("#newId").value.trim(), pats = $("#newPats").value.trim();
+  if (!id || !pats){ $("#subHint").className = "hint err"; $("#subHint").textContent = "Enter a client id and at least one topic."; return; }
+  if (await api("/api/subscriber/add", {id, patterns:pats})){ $("#newId").value = ""; $("#newPats").value = ""; $("#subHint").textContent = ""; }
+};
+$("#newPats").onkeydown = e => { if (e.key === "Enter") $("#addSub").click(); };
+
+// ======================================================================= topology
+const CORE = {x:500, y:270, r:78};
+let VW = 1000, VH = 540;
+addEventListener("resize", () => { S.layoutKey = ""; });
+function layoutTopology(st){
+  const pubs = st.publishers.map(p => p.id), subs = st.subscribers.map(s => s.id);
+  const key = pubs.join(",") + "/" + subs.join(",");
+  if (key === S.layoutKey) return;
+  S.layoutKey = key;
+  // 1 unit = 1 pixel: text keeps its size when the stage shrinks for a caption
+  const box = $("#topo").getBoundingClientRect();
+  VW = Math.round(Math.max(760, box.width || 1000));
+  VH = Math.round(Math.max(360, box.height || 540));
+  $("#topo").setAttribute("viewBox", `0 0 ${VW} ${VH}`);
+  CORE.x = VW / 2; CORE.y = 36 + (VH - 36) / 2;
+  CORE.r = Math.round(Math.max(58, Math.min(80, VH * 0.15)));
+  const gE = $("#gEdges"), gN = $("#gNodes"), gC = $("#gCore");
+  gE.innerHTML = ""; gN.innerHTML = ""; gC.innerHTML = ""; $("#gQueues").innerHTML = "";
+  S.nodes = {pub:{}, sub:{}};
+  // broker core
+  const core = el("g", {class:"core", id:"core"}, gC);
+  el("circle", {cx:CORE.x, cy:CORE.y, r:CORE.r + 46, fill:"url(#coreGlow)", class:"core-glow", opacity:.6}, core);
+  const spin = el("g", {class:"core-spin", style:`transform-origin:${CORE.x}px ${CORE.y}px`}, core);
+  el("circle", {cx:CORE.x, cy:CORE.y, r:CORE.r + 18, class:"core-ring", "stroke-dasharray":"2 9"}, spin);
+  el("circle", {cx:CORE.x, cy:CORE.y, r:CORE.r + 8, class:"core-ring"}, core);
+  el("circle", {cx:CORE.x, cy:CORE.y, r:CORE.r, class:"core-fill", fill:"url(#coreFill)", stroke:"#3360B0", "stroke-width":1.2}, core);
+  const t1 = el("text", {x:CORE.x, y:CORE.y - 18, "text-anchor":"middle", class:"ntitle", style:"font-size:19px"}, core); t1.textContent = "Broker";
+  const t2 = el("text", {x:CORE.x, y:CORE.y + 3, "text-anchor":"middle", class:"nsub", id:"coreSub"}, core); t2.textContent = "";
+  const t3 = el("text", {x:CORE.x, y:CORE.y + 28, "text-anchor":"middle", class:"ntitle", style:"font-size:24px", id:"coreNum"}, core);
+  const t4 = el("text", {x:CORE.x, y:CORE.y + 43, "text-anchor":"middle", class:"nsub", style:"font-size:11px"}, core); t4.textContent = "messages stored";
+  // nodes
+  const W = VW, H = VH, top = 52, usable = H - top - 14;
+  const place = (n, i) => top + usable * (i + 0.5) / n;
+  pubs.forEach((id, i) => {
+    const y = place(pubs.length, i), x = 40, w = 206, h = Math.min(64, Math.max(44, usable / pubs.length - 10));
+    const g = el("g", {class:"node-pub"}, gN);
+    el("rect", {x, y:y-h/2, width:w, height:h, rx:10, class:"body"}, g);
+    el("rect", {x, y:y-h/2+10, width:3, height:h-20, rx:1.5, fill:"#4BE3A6"}, g);
+    const a = el("text", {x:x+16, y:y-4, class:"ntitle"}, g); a.textContent = id;
+    const b = el("text", {x:x+16, y:y+15, class:"nsub"}, g);
+    b.textContent = id === "stock-exchange" ? "Publisher A, stocks" : id === "crypto-feed" ? "Publisher B, crypto" : "Publisher";
+    const path = el("path", {class:"edge live", d:curve(x+w, y, CORE.x - CORE.r, CORE.y)}, gE);
+    S.nodes.pub[id] = {g, path, x:x+w, y};
+  });
+  subs.forEach((id, i) => {
+    const y = place(subs.length, i), w = 222, x = W - 40 - w, h = Math.min(64, Math.max(44, usable / subs.length - 10));
+    const g = el("g", {class:"node-sub online"}, gN);
+    el("rect", {x, y:y-h/2, width:w, height:h, rx:10, class:"body"}, g);
+    const dot = el("circle", {cx:x+16, cy:y-9, r:4.5, fill:"#4BE3A6"}, g);
+    const a = el("text", {x:x+28, y:y-4, class:"ntitle"}, g); a.textContent = id;
+    const b = el("text", {x:x+16, y:y+15, class:"nsub"}, g);
+    const badge = el("g", {visibility:"hidden"}, g);
+    el("rect", {x:x+w-46, y:y-h/2-9, width:52, height:20, rx:10, fill:"#FFB86B"}, badge);
+    const bt = el("text", {x:x+w-20, y:y-h/2+5, "text-anchor":"middle", style:"font:600 12px var(--display);fill:#1A1003"}, badge);
+    const path = el("path", {class:"edge live", d:curve(CORE.x + CORE.r, CORE.y, x, y)}, gE);
+    S.nodes.sub[id] = {g, path, x, y, dot, sub:b, badge, bt, w};
+  });
+  // legend
+  $("#legend").innerHTML = [["stocks.tech","#4CC9F0"],["stocks.banking","#F2B84B"],["crypto","#B06CFF"],["ACK","#4BE3A6"],["lost or crashed","#FF5D73"]]
+    .map(([k,c]) => `<span><i style="background:${c}"></i>${k}</span>`).join("");
+}
+function curve(x1,y1,x2,y2){ const dx = (x2-x1)*0.5; return `M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`; }
+function updateTopology(st){
+  const core = $("#core"); if (!core) return;
+  core.classList.toggle("down", !st.broker.running);
+  $("#coreSub").textContent = st.broker.running ? (st.broker.store === "sqlite" ? "SQLite store" : "in-memory store") : "offline";
+  $("#coreNum").textContent = st.storage.messages ?? st.metrics.published;
+  for (const s of st.subscribers){
+    const n = S.nodes.sub[s.id]; if (!n) continue;
+    n.g.setAttribute("class", "node-sub " + s.status);
+    n.dot.setAttribute("fill", s.status === "online" ? "#4BE3A6" : s.status === "crashed" ? "#FF5D73" : "#6C7AA6");
+    n.sub.textContent = s.patterns.join("  ") || "no topics";
+    n.path.setAttribute("class", "edge " + (s.status === "online" && st.broker.running ? "live" : "dim"));
+    const p = s.pending || 0;
+    n.badge.setAttribute("visibility", p > 0 ? "visible" : "hidden"); n.bt.textContent = p > 99 ? "99+" : p;
+    drawQueue(s.id, s.status !== "online" ? p : 0);
+  }
+  for (const p of st.publishers){
+    const n = S.nodes.pub[p.id]; if (!n) continue;
+    n.path.setAttribute("class", "edge " + (st.broker.running ? "live" : "dim"));
+  }
+}
+const queues = {};
+function drawQueue(id, n){
+  const node = S.nodes.sub[id]; if (!node) return;
+  let q = queues[id];
+  if (!q || !q.g.isConnected){ q = queues[id] = { g: el("g", {}, $("#gQueues")), n:-1 }; }
+  if (q.n === n) return; q.n = n; q.g.innerHTML = "";
+  if (!n) return;
+  const pt = node.path.getPointAtLength(node.path.getTotalLength() * 0.2);
+  const shown = Math.min(n, 8);
+  for (let i = 0; i < shown; i++) el("rect", {x:pt.x - 12, y:pt.y - 4 - i * 5.2, width:24, height:4, rx:1.5, fill:"#FFB86B", opacity: 1 - i*0.07}, q.g);
+  const t = el("text", {x:pt.x + 18, y:pt.y - shown*2.6 + 2, class:"float", fill:"#FFB86B"}, q.g); t.textContent = `${n} queued`;
+}
+
+// ---------------------------------------------------------------- packets
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
+function travel(path, {color="#4CC9F0", label="", dur=900, reverse=false, stop=1, small=false, dashed=false, fadeOut=false}={}){
+  return new Promise(resolve => {
+    if (!path || !path.isConnected){ resolve(); return; }
+    if (REDUCED || S.live > 70){ resolve(); return; }
+    S.live++;
+    const L = path.getTotalLength();
+    const g = el("g", {class:"pkt", filter:"url(#glow)"}, $("#gPkts"));
+    if (small){ el("circle", {r:4.2, fill:color}, g); }
+    else {
+      const w = Math.max(30, 9 + label.length * 7.2);
+      el("rect", {x:-w/2, y:-9, width:w, height:18, rx:9, fill:dashed ? "none" : color, stroke:color, "stroke-width":1.6, "stroke-dasharray": dashed ? "3 2" : ""}, g);
+      const t = el("text", {y:4, "text-anchor":"middle", style: dashed ? `fill:${color}` : ""}, g); t.textContent = label;
+    }
+    const t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = ease(k) * stop;
+      const pt = path.getPointAtLength(L * (reverse ? 1 - e : e));
+      g.setAttribute("transform", `translate(${pt.x},${pt.y})`);
+      if (fadeOut) g.setAttribute("opacity", k > .6 ? 1 - (k - .6) / .4 : 1);
+      if (k < 1) requestAnimationFrame(step); else { g.remove(); S.live--; resolve(); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+function floatText(x, y, text, color){
+  if (REDUCED) return;
+  const t = el("text", {x, y, "text-anchor":"middle", class:"float", fill:color}, $("#gFloat")); t.textContent = text;
+  const t0 = performance.now();
+  const step = now => { const k = (now - t0) / 1400; t.setAttribute("y", y - k*22); t.setAttribute("opacity", 1 - k);
+    if (k < 1) requestAnimationFrame(step); else t.remove(); };
+  requestAnimationFrame(step);
+}
+function flashNode(g, color){ if (!g) return; g.style.setProperty("--c", color); g.classList.remove("flash"); void g.getBBox(); g.classList.add("flash"); }
+function shakeNode(g){ if (!g) return; g.classList.remove("shake"); void g.getBBox(); g.classList.add("shake"); }
+function pulseCore(){ const c = $("#core"); if (!c) return; c.classList.remove("pulse"); void c.getBBox(); c.classList.add("pulse"); }
+
+// ======================================================================= events
+function onEvent(e){
+  const fresh = e.t >= S.loadT - 300;
+  if (e.msg_id && (e.label || e.topic)) S.msg.set(e.msg_id, {...(S.msg.get(e.msg_id)||{}), ...(e.label ? {label:e.label} : {}), ...(e.topic ? {topic:e.topic} : {})});
+  if (S.msg.size > 3000) S.msg.clear();
+  flowRow(e);
+  if (e.kind === "broker_log") logLine(e);
+  if (fresh) animate(e);
+  S.recent.push(e); if (S.recent.length > 600) S.recent.splice(0, 200);
+  for (const w of S.waiters.slice()) if (w.ev && w.ev(e)) { S.waiters.splice(S.waiters.indexOf(w), 1); w.resolve(); }
+}
+function animate(e){
+  const N = S.nodes, meta = S.msg.get(e.msg_id) || {}, col = topicColor(e.topic || meta.topic);
+  switch (e.kind){
+    case "publish_attempt": {
+      const n = N.pub[e.publisher];
+      travel(n?.path, {color:col, label: e.attempt > 1 ? `retry ${e.attempt}` : (e.label || "msg"), dashed: e.attempt > 1});
+      break; }
+    case "routed": {
+      pulseCore();
+      for (const cid of e.recipients){
+        const s = S.state?.subscribers.find(x => x.id === cid);
+        if (s && s.status !== "online") travel(N.sub[cid]?.path, {color:col, label:meta.label || "msg", stop:.2, dur:600, fadeOut:true});
+      }
+      if (!e.recipients.length) floatText(CORE.x, CORE.y - CORE.r - 14, "no subscribers", "#8A98C2");
+      break; }
+    case "publish_dup": floatText(CORE.x, CORE.y - CORE.r - 14, "duplicate msg_id, not stored again", "#FFB86B"); break;
+    case "puback": travel(N.pub[e.publisher]?.path, {color: e.duplicate ? "#FFB86B" : "#4BE3A6", small:true, reverse:true, dur:600}); break;
+    case "puback_lost": travel(N.pub[e.publisher]?.path, {color:"#FF5D73", small:true, reverse:true, stop:.55, dur:700, fadeOut:true})
+                          .then(() => { const n = N.pub[e.publisher]; if (n) floatText(n.x - 98, n.y - 40, "PUBACK lost", "#FF5D73"); }); break;
+    case "deliver": {
+      const retx = e.attempt > 1;
+      travel(N.sub[e.client]?.path, {color: col, label: retx ? `resend ${e.attempt}` : (meta.label || "msg"), dashed: retx});
+      break; }
+    case "display": { const n = N.sub[e.client]; flashNode(n?.g, col); if (e.backlog && n) floatText(n.x + 105, n.y - 40, "backlog", "#9FB2FF"); break; }
+    case "duplicate": { const n = N.sub[e.client]; if (n) floatText(n.x + 105, n.y - 40, "duplicate skipped", "#FFB86B"); break; }
+    case "ack": travel(N.sub[e.client]?.path, {color:"#4BE3A6", small:true, reverse:true, dur:650}); break;
+    case "ack_lost": travel(N.sub[e.client]?.path, {color:"#FF5D73", small:true, reverse:true, stop:.5, dur:700, fadeOut:true})
+                       .then(() => { const n = N.sub[e.client]; if (n) floatText((n.x + CORE.x) / 2 + 40, (n.y + CORE.y) / 2 - 14, "ACK lost", "#FF5D73"); }); break;
+    case "retransmit": floatText(CORE.x, CORE.y + CORE.r + 26, `no ACK from ${e.client}: resend`, "#FFB86B"); break;
+    case "catchup": { const n = N.sub[e.client]; if (n) floatText(n.x + 105, n.y + 52, `catch-up: ${e.count} in order`, "#9FB2FF"); break; }
+    case "sub_crashed": shakeNode(N.sub[e.client]?.g); break;
+    case "broker_down": shakeNode($("#core")); break;
+    case "broker_listening": pulseCore(); break;
+  }
+}
+
+// ---------------------------------------------------------------- message flow list
+const ICONS = { publish_attempt:["↗","#4CC9F0"], routed:["◎","#9FB2FF"], puback:["✓","#4BE3A6"], puback_lost:["✕","#FF5D73"],
+  publish_retry:["↻","#FFB86B"], publish_dup:["≡","#FFB86B"], publish_failed:["✕","#FF5D73"], publish_rejected:["✕","#FF5D73"],
+  deliver:["→","#4CC9F0"], display:["●","#4BE3A6"], duplicate:["≡","#FFB86B"], ack:["✓","#4BE3A6"], ack_lost:["✕","#FF5D73"],
+  retransmit:["↻","#FFB86B"], detach:["⏸","#FFB86B"], catchup:["⏵","#9FB2FF"], connect:["+","#4BE3A6"], disconnect:["−","#8A98C2"],
+  subscribe:["+","#9FB2FF"], unsubscribe:["−","#9FB2FF"], broker_listening:["◉","#4BE3A6"], broker_down:["◉","#FF5D73"], broker_starting:["◌","#8A98C2"],
+  takeover:["⇄","#FFB86B"], broker_error:["!","#FF5D73"], sub_crashed:["✕","#FF5D73"], sub_stopped:["−","#8A98C2"], sub_restarted:["↻","#4BE3A6"],
+  sub_added:["+","#4BE3A6"], sub_removed:["−","#8A98C2"], sub_fault:["!","#FFB86B"], feeds:["~","#8A98C2"], reset:["◌","#8A98C2"], pub_added:["+","#4BE3A6"] };
+const TRAFFIC = new Set(["publish_attempt","routed","puback","deliver","display","ack","connect","disconnect","subscribe"]);
+function lbl(id){ const m = S.msg.get(id); return m?.label ? `<b>${esc(m.label)}</b>` : `<span style="font-family:var(--mono);font-size:12px">${esc(String(id).slice(0,8))}</span>`; }
+function topicChip(t){ return t ? ` <span style="color:${topicColor(t)}">${esc(t)}</span>` : ""; }
+function describe(e){
+  const id = e.msg_id;
+  switch (e.kind){
+    case "publish_attempt": return e.attempt > 1 ? `<b>${esc(e.publisher)}</b> resends ${lbl(id)} with the same msg_id<span class="tag warn">attempt ${e.attempt} of ${e.of}</span>`
+                                                 : `<b>${esc(e.publisher)}</b> publishes ${lbl(id)} on${topicChip(e.topic)}`;
+    case "routed": return `Broker stored ${lbl(id)} and routed it to ${e.recipients.length ? e.recipients.map(r=>`<b>${esc(r)}</b>`).join(", ") : "nobody (no matching subscription)"}`;
+    case "puback": return e.duplicate ? `PUBACK to <b>${esc(e.publisher)}</b><span class="tag warn">duplicate, already stored</span>` : `PUBACK to <b>${esc(e.publisher)}</b>: stored safely, ${e.recipients} recipient${e.recipients===1?"":"s"}`;
+    case "puback_lost": return `The PUBACK for ${lbl(id)} was lost on its way to <b>${esc(e.publisher)}</b><span class="tag bad">simulated fault</span>`;
+    case "publish_retry": return `<b>${esc(e.publisher)}</b> got no PUBACK: ${esc(e.reason)}`;
+    case "publish_dup": return `Broker already has ${lbl(id)}: it answers PUBACK but does not store or route it again<span class="tag ok">idempotent</span>`;
+    case "publish_failed": return `<b>${esc(e.publisher)}</b> gave up after every retry. The broker never confirmed this message, so it was never promised.`;
+    case "publish_rejected": return `Broker rejected a publish from <b>${esc(e.publisher)}</b>: ${esc(e.text)}`;
+    case "deliver": return e.attempt > 1 ? `DELIVER ${lbl(id)} to <b>${esc(e.client)}</b> again<span class="tag warn">retransmit ${e.attempt}</span>` : `DELIVER ${lbl(id)} to <b>${esc(e.client)}</b>`;
+    case "display": return `<b>${esc(e.client)}</b> shows ${lbl(id)}${e.payload && e.payload.price !== undefined ? ` at ${esc(e.payload.price)}` : ""}${e.backlog ? `<span class="tag">backlog</span>` : ""}${e.latency_ms != null && !e.backlog ? `<span class="tag">${e.latency_ms} ms</span>` : ""}`;
+    case "duplicate": return `<b>${esc(e.client)}</b> already showed ${lbl(id)}: skips it and sends the ACK again<span class="tag ok">shown once</span>`;
+    case "ack": return `<b>${esc(e.client)}</b> sends ACK for ${lbl(id)}`;
+    case "ack_lost": return `The ACK from <b>${esc(e.client)}</b> for ${lbl(id)} was lost<span class="tag bad">simulated fault</span>`;
+    case "retransmit": return `No ACK from <b>${esc(e.client)}</b> in time: broker resends ${lbl(id)}<span class="tag warn">attempt ${e.attempt}</span>`;
+    case "detach": { const n = e.inflight + e.queued; return `<b>${esc(e.client)}</b> went offline. ${n ? `${n} unacknowledged message${n===1?"":"s"} stay pending in storage` : "Nothing was in flight; new messages will wait in storage"}`; }
+    case "catchup": return `<b>${esc(e.client)}</b> is back: ${e.count} stored message${e.count===1?"":"s"} queued for delivery in order (seq ${e.from_seq} to ${e.to_seq})`;
+    case "connect": return `<b>${esc(e.client)}</b> connected as ${esc(e.role)}`;
+    case "disconnect": return `<b>${esc(e.client)}</b> disconnected`;
+    case "takeover": return `A new connection took over <b>${esc(e.client)}</b>; the old one was closed`;
+    case "subscribe": return `<b>${esc(e.client)}</b> subscribed to${topicChip(e.pattern)} (saved as a durable subscription)`;
+    case "unsubscribe": return `<b>${esc(e.client)}</b> unsubscribed from${topicChip(e.pattern)}`;
+    case "broker_listening": { const n = Object.keys(e.restored||{}).length; return `Broker is up on port ${e.port}. ${n ? `Restored ${n} durable subscription${n===1?"":"s"} from storage.` : "No stored subscriptions to restore."}`; }
+    case "broker_starting": return `Starting the broker with the ${e.store === "sqlite" ? "SQLite" : "in-memory"} store`;
+    case "broker_down": return e.crashed ? `Broker process killed. Clients start reconnecting.` : `Broker stopped`;
+    case "broker_error": return `Broker sent ERROR to ${esc(e.peer)}: ${esc(e.code)} ${esc(e.text)}`;
+    case "sub_crashed": return `<b>${esc(e.client)}</b> crashed (socket gone, no DISCONNECT)`;
+    case "sub_stopped": return `<b>${esc(e.client)}</b> disconnected cleanly; its subscriptions stay on the broker`;
+    case "sub_restarted": return `<b>${esc(e.client)}</b> started again with the same client_id`;
+    case "sub_added": return `New subscriber <b>${esc(e.client)}</b> on ${e.patterns.map(p=>topicChip(p)).join("")}`;
+    case "sub_removed": return `<b>${esc(e.client)}</b> removed`;
+    case "sub_fault": return e.drop_acks ? `<b>${esc(e.client)}</b> now drops its ACKs<span class="tag bad">fault on</span>` : `<b>${esc(e.client)}</b> sends ACKs normally again<span class="tag ok">fault off</span>`;
+    case "feeds": return e.on ? `Live price feeds on, every ${e.interval} s` : `Live price feeds paused`;
+    case "pub_added": return `Publisher <b>${esc(e.publisher)}</b> ready`;
+    case "reset": return `Reset: storage emptied, starting scenario restored`;
+  }
+  return null;
+}
+const MAXROWS = 350;
+function flowRow(e){
+  const html = describe(e); if (!html) return;
+  if (S.faultsOnly && TRAFFIC.has(e.kind) && !(e.attempt > 1) && !e.backlog) return;
+  const [ic, c] = ICONS[e.kind] || ["·","#8A98C2"];
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="t">${clock(e.t)}</span><span class="ic" style="color:${c}">${ic}</span><span class="tx">${html}</span>`;
+  const ul = $("#flow"), pane = $("#pane-flow");
+  const atTop = pane.scrollTop < 30;
+  ul.prepend(li); $("#flowEmpty").style.display = "none";
+  while (ul.children.length > MAXROWS) ul.lastChild.remove();
+  if (!atTop) pane.scrollTop += li.offsetHeight;
+}
+$("#faultsOnly").onchange = e => S.faultsOnly = e.target.checked;
+$("#clearFlow").onclick = () => { $("#flow").innerHTML = ""; $("#flowEmpty").style.display = ""; };
+function logLine(e){
+  const d = document.createElement("div"); d.className = e.level;
+  d.innerHTML = esc(e.text).replace(/\b(PUBLISH|DELIVER|ACK|RETRANSMIT|DETACH|CATCH-UP|CONNECT|DISCONNECT|SUBSCRIBE|UNSUBSCRIBE|TAKEOVER|ERROR)\b/, "<mark>$1</mark>");
+  const box = $("#blog"), pane = $("#pane-log"); const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
+  box.appendChild(d); while (box.children.length > 600) box.firstChild.remove();
+  if (stick) pane.scrollTop = pane.scrollHeight;
+}
+
+// ======================================================================= tabs + storage
+document.querySelectorAll(".tabs [role=tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t){
+  S.tab = t;
+  document.querySelectorAll(".tabs [role=tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === t));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + t));
+  $(".tabs .tools").style.visibility = t === "flow" ? "visible" : "hidden";
+  if (t === "storage") loadStorage();
+  if (t === "log"){ const p = $("#pane-log"); p.scrollTop = p.scrollHeight; }
+}
+async function loadStorage(){
+  if (S.tab !== "storage") return;
+  const d = await api("/api/storage"); const box = $("#storage");
+  if (d){
+    if (!d.available){ box.innerHTML = `<div class="empty">${esc(d.reason)}</div>`; }
+    else {
+      const max = Math.max(1, ...d.per_client.map(p => p.routed));
+      const bars = d.per_client.map(p => `<div class="bar"><b>${esc(p.client)}</b><div class="track" title="${p.acked} ACKed, ${p.pending} waiting">
+          <div class="a" style="width:${p.acked/max*100}%"></div><div class="p" style="width:${p.pending/max*100}%"></div></div>
+          <span class="n">${p.acked} / ${p.routed}</span></div>`).join("") || `<div class="hint">No deliveries yet.</div>`;
+      const subs = Object.entries(d.subscriptions).map(([c,ps]) => `<div style="margin-bottom:6px"><b>${esc(c)}</b> ${ps.map(p=>`<span class="chip" style="color:${topicColor(p)}">${esc(p)}</span>`).join(" ")}</div>`).join("") || `<div class="hint">None.</div>`;
+      const rows = d.messages.map(m => `<tr><td class="num">${m.seq}</td><td><span style="color:${topicColor(m.topic)}">${esc(m.topic)}</span></td>
+          <td>${esc(typeof m.payload === "object" ? (m.payload.symbol ? `${m.payload.symbol} ${m.payload.price ?? ""}` : JSON.stringify(m.payload)) : m.payload)}</td>
+          <td>${esc(m.publisher)}</td><td class="mono">${esc(m.msg_id.slice(0,8))}</td>
+          <td><div class="dl">${m.deliveries.map(x => `<span class="${x.acked ? "ok" : "pend"}">${esc(x.client)}${x.acked ? "" : ", waiting"}</span>`).join("") || `<span style="color:var(--faint)">no recipients</span>`}</div></td></tr>`).join("");
+      box.innerHTML = `<div>
+          <h4>Deliveries per subscriber</h4><p class="hint" style="margin:0 0 10px">Green: ACKed. Amber: still waiting in storage.</p>${bars}
+          <h4 style="margin-top:18px">Durable subscriptions</h4>${subs}
+          <p class="hint" style="margin-top:16px">${d.total_messages} messages in ${esc(d.file)}. These rows are read straight from the broker's SQLite file.</p></div>
+        <div style="min-width:0"><h4>Latest stored messages</h4><table><thead><tr><th>Seq</th><th>Topic</th><th>Payload</th><th>Publisher</th><th>msg_id</th><th>Delivery per subscriber</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="hint">Nothing stored yet.</td></tr>`}</tbody></table></div>`;
+    }
+  }
+  setTimeout(loadStorage, 1500);
+}
+
+// ======================================================================= protocol console
+const PRESETS = [
+  ["Full publisher session", ['{"type":"CONNECT","client_id":"console","role":"publisher","version":1}','{"type":"PUBLISH","msg_id":"console-1","topic":"stocks.tech","payload":{"symbol":"AAPL","price":230.5},"timestamp":0}','{"type":"PUBLISH","msg_id":"console-1","topic":"stocks.tech","payload":{"symbol":"AAPL","price":230.5},"timestamp":0}']],
+  ["Publish before CONNECT", ['{"type":"PUBLISH","msg_id":"x1","topic":"crypto","payload":1,"timestamp":0}']],
+  ["Malformed JSON", ['{"type": "CONNECT", client_id: oops}']],
+  ["Wildcard in a publish", ['{"type":"CONNECT","client_id":"console","role":"publisher","version":1}','{"type":"PUBLISH","msg_id":"x2","topic":"stocks.*","payload":1,"timestamp":0}']],
+  ["Subscriber tries to publish", ['{"type":"CONNECT","client_id":"console-sub","role":"subscriber","version":1}','{"type":"PUBLISH","msg_id":"x3","topic":"crypto","payload":1,"timestamp":0}']],
+  ["Subscribe and receive", ['{"type":"CONNECT","client_id":"console-sub","role":"subscriber","version":1}','{"type":"SUBSCRIBE","topics":["crypto"]}','{"type":"PING"}']],
+  ["Unknown message type", ['{"type":"CONNECT","client_id":"console","role":"publisher","version":1}','{"type":"HELLO"}']],
+];
+$("#presets").innerHTML = PRESETS.map((p,i) => `<button class="btn sm" data-i="${i}">${esc(p[0])}</button>`).join("");
+$("#presets").querySelectorAll("button").forEach(b => b.onclick = () => { $("#rawIn").value = PRESETS[b.dataset.i][1].join("\n"); });
+$("#rawIn").value = PRESETS[0][1].join("\n");
+$("#rawSend").onclick = async () => {
+  $("#rawHint").textContent = "Sending…";
+  const r = await api("/api/raw", {lines: $("#rawIn").value});
+  $("#rawHint").textContent = "";
+  if (!r) return;
+  $("#rawOut").innerHTML = r.transcript.map(x => {
+    if (x.dir === "info") return `<div class="tx-line info">${esc(x.text)}</div>`;
+    const body = x.frame ? JSON.stringify(x.frame) : x.text;
+    const err = x.frame && x.frame.type === "ERROR";
+    return `<div class="tx-line ${x.dir}${err ? " err" : ""}"><span class="d">${x.dir === "out" ? "client →" : "broker ←"}</span>${esc(body)}</div>`;
+  }).join("") || `<div class="tx-line info">No reply.</div>`;
+};
+
+// ======================================================================= scenarios
+const pub = (publisher, topic, payload, extra={}) => api("/api/publish", {publisher, topic, payload, ...extra});
+const sub = id => S.state?.subscribers.find(s => s.id === id);
+const onEv = (pred, t=0) => e => pred(e) && e.t >= t;
+const SCENARIOS = [
+  { id:"filter", title:"Topic filtering", blurb:"One message on each topic. Each subscriber only receives the topics it subscribed to; the broker routes, publishers never see who listens.",
+    steps:[
+      {say:"The feeds are paused so we can follow single messages. Three subscribers, each with its own topics.", run:()=>api("/api/feeds",{on:false})},
+      {say:"Publisher A sends AAPL on stocks.tech. Only the Tech Investor subscribes to that topic.", run:()=>pub("stock-exchange","stocks.tech",{symbol:"AAPL",price:226.4,change_pct:0.8}),
+       wait:"Waiting for the Tech Investor to show it", until:{ev:e=>e.kind==="display"&&e.client==="tech-investor"&&e.payload?.symbol==="AAPL"}},
+      {say:"JPM on stocks.banking: only the Bank Analyst receives it.", run:()=>pub("stock-exchange","stocks.banking",{symbol:"JPM",price:249.8,change_pct:-0.4}),
+       wait:"Waiting for the Bank Analyst", until:{ev:e=>e.kind==="display"&&e.client==="bank-analyst"&&e.payload?.symbol==="JPM"}},
+      {say:"Publisher B sends BTC on crypto. Two subscribers want crypto, so the broker delivers one copy to each.", run:()=>pub("crypto-feed","crypto",{symbol:"BTC",price:95210,change_pct:1.2}),
+       wait:"Waiting for both crypto subscribers", until:{ev:e=>e.kind==="display"&&e.client==="crypto-trader"&&e.payload?.symbol==="BTC"}},
+      {say:"No leakage: each card shows only its own topics. The publisher never needed to know who was listening."},
+    ]},
+  { id:"wild", title:"Wildcard subscriptions", blurb:"A new subscriber on stocks.* receives every stock topic, including ones nobody had used before, but no crypto.",
+    steps:[
+      {say:"We add a Market Watch screen that subscribes to stocks.* (any single word after stocks.).", run:async()=>{ await api("/api/feeds",{on:false}); if (!sub("market-watch")) await api("/api/subscriber/add",{id:"market-watch",patterns:"stocks.*"}); },
+       wait:"Waiting for it to connect", until:{st:()=>sub("market-watch")?.status==="online"}},
+      {say:"NVDA on stocks.tech reaches the Tech Investor and Market Watch.", run:()=>pub("stock-exchange","stocks.tech",{symbol:"NVDA",price:181.2,change_pct:0.6}),
+       wait:"Waiting for Market Watch", until:{ev:e=>e.kind==="display"&&e.client==="market-watch"&&e.payload?.symbol==="NVDA"}},
+      {say:"A brand new topic, stocks.energy, still matches stocks.* without any change at the broker.", run:()=>pub("stock-exchange","stocks.energy",{symbol:"XOM",price:118.4,change_pct:-0.3}),
+       wait:"Waiting for Market Watch", until:{ev:e=>e.kind==="display"&&e.client==="market-watch"&&e.topic==="stocks.energy"}},
+      {say:"BTC on crypto does not match stocks.*, so Market Watch gets nothing.", run:()=>pub("crypto-feed","crypto",{symbol:"BTC",price:95300,change_pct:0.1}),
+       wait:"Waiting for the crypto subscribers", until:{ev:e=>e.kind==="display"&&e.client==="crypto-trader"&&e.payload?.symbol==="BTC"}},
+      {say:"Clean-up: Market Watch unsubscribes and is removed.", run:()=>api("/api/subscriber/remove",{id:"market-watch"})},
+    ]},
+  { id:"crash", title:"Subscriber crash and catch-up", blurb:"The core demo. The Bank Analyst crashes while prices keep coming; its messages wait in SQLite and arrive in order when it comes back.",
+    steps:[
+      {say:"The Bank Analyst crashes: its connection disappears without a DISCONNECT, like a closed laptop.", run:async()=>{ await api("/api/feeds",{on:false}); if (sub("bank-analyst")?.status==="online") await api("/api/subscriber/crash",{id:"bank-analyst"}); },
+       wait:"Waiting for the broker to notice", until:{st:()=>sub("bank-analyst")?.status==="crashed"}},
+      {say:"Prices keep moving. The broker stores each message and keeps it pending for the Bank Analyst; the other subscribers are not affected.",
+       run:async()=>{ const seq=[["stock-exchange","stocks.banking",{symbol:"JPM",price:251.2,change_pct:0.5}],["crypto-feed","crypto",{symbol:"BTC",price:95600,change_pct:0.4}],["stock-exchange","stocks.banking",{symbol:"BAC",price:45.9,change_pct:0.9}],["crypto-feed","crypto",{symbol:"ETH",price:3522,change_pct:0.6}],["stock-exchange","stocks.banking",{symbol:"JPM",price:252.0,change_pct:0.3}]];
+         for (const [p,t,b] of seq){ await pub(p,t,b); await sleep(700); } },
+       wait:"Waiting for 5 messages to queue", until:{st:()=>(sub("bank-analyst")?.pending||0)>=5}},
+      {say:"This is the Storage tab: the same rows in the broker's SQLite file, with acked = 0 for the Bank Analyst.", run:()=>showTab("storage")},
+      {say:"The Bank Analyst starts again with the same client_id. The broker loads its pending messages from storage and sends them in order.", run:()=>{ showTab("flow"); return api("/api/subscriber/connect",{id:"bank-analyst"}); },
+       wait:"Waiting for catch-up", until:{ev:e=>e.kind==="catchup"&&e.client==="bank-analyst"}},
+      {say:"Nothing was lost: waiting is back to 0, and the console shows the missed alerts tagged BACKLOG, in publish order.",
+       wait:"Waiting for every ACK", until:{st:()=>sub("bank-analyst")?.pending===0}},
+    ]},
+  { id:"ack", title:"Lost ACK and redelivery", blurb:"The Crypto Trader's ACKs are lost. The broker resends after the timeout, the subscriber does not show the alert twice, and the message is finally confirmed.",
+    steps:[
+      {say:"We switch on a fault: ACKs from the Crypto Trader never reach the broker.", run:async()=>{ await api("/api/feeds",{on:false}); await api("/api/subscriber/drop_acks",{id:"crypto-trader",on:true}); }},
+      {say:"ETH is published. The Crypto Trader shows it and sends an ACK, but the ACK is lost.", run:()=>pub("crypto-feed","crypto",{symbol:"ETH",price:3510,change_pct:-0.2}),
+       wait:"Waiting for the lost ACK", until:{ev:e=>e.kind==="ack_lost"&&e.client==="crypto-trader"}},
+      {say:"The broker cannot tell a lost message from a lost ACK, so after the ACK timeout it sends the message again.",
+       wait:"Waiting for the timeout", until:{ev:e=>e.kind==="retransmit"&&e.client==="crypto-trader"}},
+      {say:"The subscriber recognises the msg_id in its seen-ID file: it does not show the alert again, it only re-sends the ACK.",
+       wait:"Waiting for the duplicate check", until:{ev:e=>e.kind==="duplicate"&&e.client==="crypto-trader"}},
+      {say:"Now the network is fixed. The broker waits twice as long before each retry; the next ACK gets through.", run:()=>api("/api/subscriber/drop_acks",{id:"crypto-trader",on:false}),
+       wait:"Waiting for the next retry and its ACK", until:{ev:e=>e.kind==="broker_ack"&&e.client==="crypto-trader"&&e.new}},
+      {say:"Delivered at least once, shown exactly once. That is at-least-once delivery with duplicate filtering."},
+    ]},
+  { id:"puback", title:"Lost PUBACK and idempotent publish", blurb:"The broker stores a message but its PUBACK is lost. The publisher retries with the same msg_id and the broker does not store or deliver it twice.",
+    steps:[
+      {say:"Publisher A sends MSFT, and we make its PUBACK disappear on the way back.", run:async()=>{ await api("/api/feeds",{on:false}); await pub("stock-exchange","stocks.tech",{symbol:"MSFT",price:416.2,change_pct:0.3},{lose_puback:true}); },
+       wait:"Waiting for the stored message and the lost PUBACK", until:{ev:e=>e.kind==="puback_lost"}},
+      {say:"The publisher cannot know whether the broker stored it. After its 2 s timeout it reconnects and resends with the same msg_id.",
+       wait:"Waiting for the retry", until:{ev:e=>e.kind==="publish_attempt"&&e.attempt>1}},
+      {say:"The broker already has that msg_id: it answers PUBACK duplicate=true and does not route it again. The Tech Investor saw MSFT once.",
+       wait:"Waiting for the duplicate PUBACK", until:{ev:e=>e.kind==="puback"&&e.duplicate}},
+    ]},
+  { id:"broker", title:"Broker crash and durable recovery", blurb:"Stretch goal. The broker process is killed with messages pending. A new broker reads SQLite, restores every subscription and delivers what was waiting.",
+    steps:[
+      {say:"First the Bank Analyst goes offline, so messages will be waiting for it.", run:async()=>{ await api("/api/feeds",{on:false}); if (sub("bank-analyst")?.status==="online") await api("/api/subscriber/crash",{id:"bank-analyst"}); },
+       wait:"Waiting for it to go offline", until:{st:()=>sub("bank-analyst")?.status==="crashed"}},
+      {say:"Three messages are published and stored for it.", run:async()=>{ for (const b of [{symbol:"JPM",price:252.4},{symbol:"BAC",price:46.1},{symbol:"JPM",price:253.0}]){ await pub("stock-exchange","stocks.banking",b); await sleep(600);} },
+       wait:"Waiting for 3 pending messages", until:{st:()=>(sub("bank-analyst")?.pending||0)>=3}},
+      {say:"Now the broker process is killed. Its memory, sessions and queues are gone. Clients notice and keep retrying.", run:()=>api("/api/broker/crash",{}),
+       wait:"Waiting for the broker to stop", until:{st:()=>!S.state.broker.running}},
+      {say:"A new broker starts on the same SQLite file and restores every durable subscription from disk.", run:()=>api("/api/broker/start",{store:"sqlite"}),
+       wait:"Waiting for the broker", until:{ev:e=>e.kind==="broker_listening"}},
+      {say:"The Bank Analyst reconnects and receives the three messages stored before the crash.", run:()=>api("/api/subscriber/connect",{id:"bank-analyst"}),
+       wait:"Waiting for catch-up", until:{ev:e=>e.kind==="catchup"&&e.client==="bank-analyst"}},
+      {say:"All three delivered, in order, after a broker crash. Only what SQLite committed survived, and that was everything that had a PUBACK.",
+       wait:"Waiting for every ACK", until:{st:()=>sub("bank-analyst")?.pending===0}},
+    ]},
+];
+$("#scnList").innerHTML = SCENARIOS.map(s => `<div class="scn"><div><h3>${esc(s.title)}</h3><p>${esc(s.blurb)}</p></div><button class="btn primary" data-id="${s.id}">Run, ${s.steps.length} steps</button></div>`).join("");
+$("#scnList").querySelectorAll("button").forEach(b => b.onclick = () => { $("#scrim").classList.remove("on"); runScenario(b.dataset.id); });
+$("#openScn").onclick = () => $("#scrim").classList.add("on");
+$("#closeScn").onclick = () => $("#scrim").classList.remove("on");
+$("#scrim").onclick = e => { if (e.target.id === "scrim") $("#scrim").classList.remove("on"); };
+
+function waitFor(until, since){
+  return new Promise(resolve => {
+    const w = {resolve};
+    if (until.ev){
+      w.ev = onEv(until.ev, since);
+      // the event may already have happened (e.g. right after the previous step)
+      if (S.recent.some(e => w.ev(e))){ resolve(); return; }
+    }
+    if (until.st) w.st = until.st;
+    S.waiters.push(w); checkWaiters();
+  });
+}
+function checkWaiters(){ for (const w of S.waiters.slice()) if (w.st && S.state && w.st()){ S.waiters.splice(S.waiters.indexOf(w),1); w.resolve(); } }
+let nextResolve = null;
+async function runScenario(id){
+  stopScenario();
+  const sc = SCENARIOS.find(s => s.id === id); const token = {}; S.scn = token;
+  $("#caption").classList.add("on"); $("#capTitle").textContent = sc.title;
+  S.layoutKey = "";                                   // the diagram shrinks to make room
+  let prevStart = Date.now();
+  for (let i = 0; i < sc.steps.length; i++){
+    const stepStart = Date.now();
+    if (S.scn !== token) return;
+    const st = sc.steps[i];
+    $("#capStep").innerHTML = `${i+1}<small>/${sc.steps.length}</small>`;
+    $("#capText").textContent = st.say;
+    const last = i === sc.steps.length - 1;
+    $("#capNext").textContent = last ? "Finish" : "Next";
+    $("#capNext").disabled = true;
+    const w = $("#capWait");
+    let waitP = null;
+    if (st.until){ w.textContent = st.wait || "Waiting…"; w.classList.add("on"); waitP = waitFor(st.until, prevStart - 50); }
+    prevStart = stepStart;
+    if (st.run) await st.run();
+    if (waitP){
+      const timeout = sleep(30000).then(() => "timeout");
+      const r = await Promise.race([waitP, timeout]);
+      if (S.scn !== token) return;
+      if (r === "timeout"){ w.textContent = "This step is taking longer than expected. Check the message flow, or press Next to continue."; }
+      else w.classList.remove("on");
+    } else w.classList.remove("on");
+    $("#capNext").disabled = false;
+    if ($("#capAuto").checked && !last){ await Promise.race([sleep(2600), new Promise(r => nextResolve = r)]); }
+    else await new Promise(r => nextResolve = r);
+    nextResolve = null;
+  }
+  if (S.scn === token) stopScenario();
+}
+function stopScenario(){ const was = $("#caption").classList.contains("on"); S.scn = null; S.waiters = []; $("#caption").classList.remove("on"); if (was) S.layoutKey = ""; if (nextResolve){ nextResolve(); nextResolve = null; } }
+$("#capNext").onclick = () => { if (nextResolve) nextResolve(); };
+$("#capStop").onclick = stopScenario;
+document.addEventListener("keydown", e => {
+  if (["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName)) return;
+  if (e.key === "n" || e.key === "N"){ if (!$("#capNext").disabled) $("#capNext").click(); }
+  else if (e.key === "Escape"){ $("#scrim").classList.remove("on"); stopScenario(); }
+  else if (e.key === "f" || e.key === "F"){ $("#feedsT").click(); }
+});
+
+// ======================================================================= start
+function connectEvents(){
+  const es = new EventSource("/api/events");
+  es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch(err){ console.error(err); } };
+  es.onerror = () => { es.close(); setTimeout(connectEvents, 1500); };
+}
+showTab("flow");
+checkTopic();
+connectEvents();
+poll();
+</script>
+</body>
+</html>

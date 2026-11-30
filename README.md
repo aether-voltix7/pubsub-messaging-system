@@ -58,6 +58,23 @@ Each run starts clean: the launcher deletes `demo.db` and the subscribers' `.see
 | `--no-tile` | off | Windows: untiled windows in your default terminal |
 | `--print-commands` |  | Print the six commands to run in your own terminals, then exit |
 
+## Live control dashboard
+
+```
+python -m dashboard
+```
+
+Opens a control room in your browser (http://127.0.0.1:8765) that runs the real system and lets you drive every function by hand:
+
+* **Diagram:** publishers, the broker and subscribers, with every PUBLISH, DELIVER and ACK drawn as a packet in its topic's colour. A subscriber that is offline shows the messages queued for it at the broker.
+* **Publish:** any publisher id, any topic, and a price alert, plain text or JSON payload, one message or a burst. The topic field shows live which subscribers a topic reaches. "Lose PUBACK" makes the broker's confirmation disappear so the publisher has to retry.
+* **Subscribers:** add one with any client id and topic patterns (`*` and `#` wildcards), subscribe or unsubscribe at runtime, crash it, disconnect it cleanly, reconnect it, or make it drop its ACKs.
+* **Broker:** crash the broker process (a hard kill) and start it again with the SQLite or in-memory store.
+* **Tabs:** a plain-language message flow, the raw broker log, the SQLite store (messages and per-subscriber delivery state, read straight from the database) and a protocol console that sends hand-written JSON frames to the broker.
+* **Test scenarios:** six guided tests with captions: topic filtering, wildcards, subscriber crash and catch-up, lost ACK, lost PUBACK, and broker crash with durable recovery. Press `N` for the next step.
+
+The broker runs as its own process (`python -m broker`), and the clients are the real `PublisherClient` and `SubscriberClient` from this repository. The only additions are the two fault switches (drop ACKs, lose a PUBACK). State is kept in `.dashboard/` and cleared each time the dashboard starts. Options: `--port` (broker, default 5555), `--web-port` (default 8765), `--no-feeds`, `--no-browser`. Close the demo launcher first if it is running, because both use port 5555.
+
 ## Running each component by hand
 
 Open six terminals in the repository root and start them in this order: the broker, the subscribers, then the publishers.
@@ -129,6 +146,7 @@ The test plan, with each case mapped to a protocol guarantee and the broker log 
 | `storage/queue_store.py`, `docs/labrador_schema.md` | SQLite durable store and its schema | Labrador |
 | `subscriber/client.py` | Subscriber client | Tortuya |
 | `publisher/client.py`, `demo/feeds.py`, `demo/run_demo.py` | Publisher client, simulated price feeds, demo launcher | Jurquina |
+| `dashboard/` | Live control dashboard (`python -m dashboard`) | Jainar |
 | `tests/` | Broker, storage and end-to-end tests; test plan | Jainar, Labrador, Gaitano |
 | `CONTRIBUTING.md` | Integration contracts and merge checklist | Jainar |
 

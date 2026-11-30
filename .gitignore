@@ -1,8 +1,21 @@
+# Python bytecode
 __pycache__/
 *.pyc
+
+# Broker storage (SQLite database and its write-ahead log)
 *.db
 *.db-wal
 *.db-shm
-seen_*.txt
-*.log
+
+# Subscribers' seen-ID files (duplicate filter state)
 .seen_*.txt
+seen_*.txt
+
+# Dashboard run state (recreated on every start)
+.dashboard/
+
+# Logs
+*.log
+
+# Files saved by the Claude app
+Claude outputs/
